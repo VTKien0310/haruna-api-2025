@@ -10,9 +10,9 @@ from .delete_oldest_translation_histories_writer import (
 from .delete_oldest_translation_histories_writer import (
     DeleteOldestTranslationHistoriesWriterDep as DeleteOldestTranslationHistoriesWriterDep,
 )
-from .translation_history_reader import (
-    TranslationHistoryReader as TranslationHistoryReader,
+from .lock_translation_history_owner_writer import (
+    LockTranslationHistoryOwnerWriter as LockTranslationHistoryOwnerWriter,
 )
-from .translation_history_reader import (
-    TranslationHistoryReaderDep as TranslationHistoryReaderDep,
+from .lock_translation_history_owner_writer import (
+    LockTranslationHistoryOwnerWriterDep as LockTranslationHistoryOwnerWriterDep,
 )

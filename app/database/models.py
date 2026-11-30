@@ -2,6 +2,7 @@ from datetime import date, datetime, time as dt_time, timezone
 from uuid import UUID, uuid4
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Column,
     DateTime,
@@ -22,6 +23,31 @@ model_common_metadata = MetaData(schema=settings.DB_SCHEMA or None)
 
 def _utc_now() -> datetime:
     return datetime.now(timezone.utc)
+
+
+class MediaRecord(SQLModel, table=True):
+    metadata = model_common_metadata
+    __tablename__ = "medias"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    uploader_id: UUID | None = Field(default=None)
+    name: str = Field(sa_column=Column(Text, nullable=False))
+    mime: str
+    size: int = Field(sa_column=Column(BigInteger, nullable=False))
+    type: int = Field(sa_column=Column(SmallInteger, nullable=False))
+    storage_path: str = Field(sa_column=Column(Text, nullable=False))
+    thumbnail_path: str | None = Field(
+        default=None,
+        sa_column=Column(Text, nullable=True),
+    )
+    created_at: datetime = Field(
+        default_factory=_utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+    updated_at: datetime = Field(
+        default_factory=_utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
 
 
 class ProfileRecord(SQLModel, table=True):
@@ -183,6 +209,22 @@ class PtoTransactionRecord(SQLModel, table=True):
         default=0,
         sa_column=Column(Integer, nullable=False, server_default="0"),
     )
+    created_at: datetime = Field(
+        default_factory=_utc_now,
+        sa_column=Column(DateTime(timezone=True), nullable=False),
+    )
+
+
+class TranslationHistoryRecord(SQLModel, table=True):
+    metadata = model_common_metadata
+    __tablename__ = "translation_histories"
+
+    id: UUID = Field(default_factory=uuid4, primary_key=True)
+    owner_id: UUID
+    source_language: str = Field(sa_column=Column(Text, nullable=False))
+    target_language: str = Field(sa_column=Column(Text, nullable=False))
+    source_text: str = Field(sa_column=Column(Text, nullable=False))
+    translation: str = Field(sa_column=Column(Text, nullable=False))
     created_at: datetime = Field(
         default_factory=_utc_now,
         sa_column=Column(DateTime(timezone=True), nullable=False),

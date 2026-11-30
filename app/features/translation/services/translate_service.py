@@ -1,11 +1,12 @@
-import asyncio
 import json
 
 from app.core import AppException, settings
+from app.database import DbSessionManagerDep
 from app.features.authentication.entities import User
 from app.features.translation.data import (
     CreateTranslationHistoryWriterDep,
     DeleteOldestTranslationHistoriesWriterDep,
+    LockTranslationHistoryOwnerWriterDep,
 )
 from app.features.translation.services import ListLanguagesServiceDep
 from app.ports.ai import (
@@ -23,12 +24,18 @@ class TranslateService:
         list_languages_service: ListLanguagesServiceDep,
         create_translation_history_writer: CreateTranslationHistoryWriterDep,
         delete_oldest_translation_histories_writer: DeleteOldestTranslationHistoriesWriterDep,
+        db_session_manager: DbSessionManagerDep,
+        lock_translation_history_owner_writer: LockTranslationHistoryOwnerWriterDep,
     ) -> None:
         self.__ai_port = ai_port
         self.__list_languages_service = list_languages_service
         self.__create_translation_history_writer = create_translation_history_writer
         self.__delete_oldest_translation_histories_writer = (
             delete_oldest_translation_histories_writer
+        )
+        self.__db_session_manager = db_session_manager
+        self.__lock_translation_history_owner_writer = (
+            lock_translation_history_owner_writer
         )
 
     async def handle(
@@ -118,20 +125,22 @@ class TranslateService:
         if not isinstance(translated_text, str):
             raise ValueError("AI response is missing a valid translated_text")
 
-        # Translation history queries use the synchronous Supabase client.
-        await asyncio.to_thread(
-            self.__delete_oldest_translation_histories_writer.handle,
-            owner_id=user.id,
-            keep_limit=60,
-        )
-
-        await asyncio.to_thread(
-            self.__create_translation_history_writer.handle,
-            owner_id=user.id,
-            source_language=source_language,
-            target_language=target_language,
-            source_text=source_text,
-            translation=translated_text,
-        )
+        async with self.__db_session_manager.transaction() as db_session:
+            await self.__lock_translation_history_owner_writer.handle(
+                db_session, user.id
+            )
+            await self.__delete_oldest_translation_histories_writer.handle(
+                db_session,
+                owner_id=user.id,
+                keep_limit=60,
+            )
+            await self.__create_translation_history_writer.handle(
+                db_session,
+                owner_id=user.id,
+                source_language=source_language,
+                target_language=target_language,
+                source_text=source_text,
+                translation=translated_text,
+            )
 
         return translated_text

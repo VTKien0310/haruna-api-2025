@@ -52,8 +52,10 @@ A FastAPI-built feature dependency takes its feature-specific `<Name>LoggerDep` 
 
 For direct PostgreSQL access, configure `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD`, `DB_NAME`, and `DB_SCHEMA`.
 The asynchronous connection settings support Supabase's connection pooler as well as a direct database host. Keep the
-password in server-side environment configuration and use a least-privilege database role where practical. Supabase
-authentication, object storage, and simple table queries continue to use the Supabase client.
+password in server-side environment configuration and use a least-privilege database role where practical. The role
+needs privileges for every table the API queries, including `SELECT` on `medias` and `SELECT`, `INSERT`, and `DELETE`
+on `translation_histories`. Supabase authentication and object storage continue to use the Supabase client; server-side
+relational queries use SQLModel.
 
 Pooled connections are recycled after `DB_POOL_RECYCLE_SECONDS` (default 300) so a socket left idle overnight is not
 reused. `DB_COMMAND_TIMEOUT_SECONDS` (default 10) is asyncpg's per-command timeout and limits how long `pool_pre_ping`
@@ -98,7 +100,7 @@ ruff format
 
 ## Application tests
 
-Tests run in memory. They do not read `.env`, call Supabase, call the AI service, connect to PostgreSQL, or open a network connection. Supabase table rows and direct SQLModel records use fresh in-memory SQLite databases. Rules are in [Application tests](doc/conventions-and-standards/application-tests.md).
+Tests run in memory. They do not read `.env`, call Supabase, call the AI service, connect to PostgreSQL, or open a network connection. SQLModel records use a fresh in-memory async SQLite database, while Supabase Auth, object storage, and AI responses use in-memory fakes. Rules are in [Application tests](doc/conventions-and-standards/application-tests.md).
 
 ```shell
 uv run pytest

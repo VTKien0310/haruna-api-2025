@@ -40,7 +40,6 @@ from tests.fakes.access_token import AccessTokenFake
 from tests.fakes.ai import AiApiFake
 from tests.fakes.sqlite_supabase import SqliteSupabasePort
 from tests.support.access_token import jwks_http_client
-from tests.support.database import connect_test_database
 from tests.support.isolation import (
     assert_no_unexpected_interactions,
     unexpected_interaction,
@@ -87,17 +86,8 @@ def _isolate(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture
-def database():
-    connection = connect_test_database()
-    try:
-        yield connection
-    finally:
-        connection.close()
-
-
-@pytest.fixture
-def supabase(database) -> SqliteSupabasePort:
-    return SqliteSupabasePort(database)
+def supabase() -> SqliteSupabasePort:
+    return SqliteSupabasePort()
 
 
 @pytest.fixture
