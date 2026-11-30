@@ -90,26 +90,6 @@ class SupabasePort:
         self.__watch_external_calls()
         return bucket
 
-    def table_media(self):
-        table = self.__client.table("medias")
-        self.__watch_external_calls()
-        return table
-
-    def table_translation_history(self):
-        table = self.__client.table("translation_histories")
-        self.__watch_external_calls()
-        return table
-
-    def table_profile(self):
-        table = self.__client.table("profiles")
-        self.__watch_external_calls()
-        return table
-
-    def table_pto_bank(self):
-        table = self.__client.table("pto_banks")
-        self.__watch_external_calls()
-        return table
-
     def auth(self):
         auth = self.__client.auth
         self.__watch_external_calls()
@@ -118,9 +98,6 @@ class SupabasePort:
     def __watch_external_calls(self) -> None:
         client = self.__client
         _watch_http_client(getattr(client.auth, "_http_client", None))
-        postgrest = getattr(client, "_postgrest", None)
-        if postgrest is not None:
-            _watch_http_client(getattr(postgrest, "session", None))
         storage = getattr(client, "_storage", None)
         if storage is not None:
             _watch_http_client(getattr(storage, "session", None))
