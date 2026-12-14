@@ -35,12 +35,11 @@ from app.database import (
 )
 from app.ports.ai.ai_port import get_ai_port
 from app.ports.supabase import AccessTokenPort, SupabasePort
-from app.ports.supabase.spb import _get_supabase_client
+from app.ports.supabase.spb_port import _get_supabase_client
 from tests.fakes.access_token import AccessTokenFake
 from tests.fakes.ai import AiApiFake
 from tests.fakes.sqlite_supabase import SqliteSupabasePort
 from tests.support.access_token import jwks_http_client
-from tests.support.database import connect_test_database
 from tests.support.isolation import (
     assert_no_unexpected_interactions,
     unexpected_interaction,
@@ -72,7 +71,9 @@ def _blocked_create_client(*args: object, **kwargs: object) -> None:
 @pytest.fixture(autouse=True)
 def _isolate(monkeypatch: pytest.MonkeyPatch):
     install_network_guard(monkeypatch)
-    monkeypatch.setattr("app.ports.supabase.spb.create_client", _blocked_create_client)
+    monkeypatch.setattr(
+        "app.ports.supabase.spb_port.create_client", _blocked_create_client
+    )
     monkeypatch.setattr("supabase.create_client", _blocked_create_client)
     _get_supabase_client.cache_clear()
     AccessTokenPort.clear_jwks_cache()
@@ -85,17 +86,8 @@ def _isolate(monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture
-def database():
-    connection = connect_test_database()
-    try:
-        yield connection
-    finally:
-        connection.close()
-
-
-@pytest.fixture
-def supabase(database) -> SqliteSupabasePort:
-    return SqliteSupabasePort(database)
+def supabase() -> SqliteSupabasePort:
+    return SqliteSupabasePort()
 
 
 @pytest.fixture

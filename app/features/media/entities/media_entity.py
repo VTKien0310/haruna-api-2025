@@ -1,6 +1,8 @@
 from dataclasses import dataclass
 from enum import IntEnum
 
+from app.database import MediaRecord
+
 
 class MediaType(IntEnum):
     IMAGE = 0
@@ -16,15 +18,13 @@ class Media:
     thumbnail_path: str | None
 
     @classmethod
-    def from_spb_data(cls, data: dict[str, str | int]) -> Media:
+    def from_db_record(cls, record: MediaRecord) -> Media:
         return cls(
-            id=str(data["id"]),
-            name=str(data["name"]),
-            type=MediaType(data["type"]),
-            storage_path=str(data["storage_path"]),
-            thumbnail_path=str(data["thumbnail_path"])
-            if data["thumbnail_path"]
-            else None,
+            id=str(record.id),
+            name=record.name,
+            type=MediaType(record.type),
+            storage_path=record.storage_path,
+            thumbnail_path=record.thumbnail_path,
         )
 
     @property

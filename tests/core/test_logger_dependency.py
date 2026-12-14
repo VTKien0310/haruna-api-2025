@@ -21,8 +21,8 @@ def test_logger_dependency_reuses_provider_for_qualified_names() -> None:
     assert logger_dependency("auth") is logger_dependency("app.auth")
 
 
-def test_auth_logger_dependency_can_be_overridden(
-    client: TestClient,
+async def test_auth_logger_dependency_can_be_overridden(
+    db_client: TestClient,
     supabase: SqliteSupabasePort,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -33,10 +33,10 @@ def test_auth_logger_dependency_can_be_overridden(
     override.setLevel(logging.INFO)
     override.propagate = False
     override.addHandler(capture)
-    client.app.dependency_overrides[logger_dependency("auth")] = lambda: override
+    db_client.app.dependency_overrides[logger_dependency("auth")] = lambda: override
 
     with caplog.at_level(logging.INFO, logger="app.auth"):
-        response = client.post(
+        response = db_client.post(
             "/api/medias/missing/thumbnails",
             json={"width": 8, "height": 8},
             headers={"Authorization": "Bearer token-1"},

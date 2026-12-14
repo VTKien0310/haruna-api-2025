@@ -43,8 +43,8 @@ def _logged(caplog: logging.LogCaptureFixture) -> str:
     return " ".join(caplog.messages)
 
 
-def test_verifier_exception_falls_back_to_supabase_auth(
-    client: TestClient,
+async def test_verifier_exception_falls_back_to_supabase_auth(
+    db_client: TestClient,
     supabase: SqliteSupabasePort,
     monkeypatch: pytest.MonkeyPatch,
     caplog: logging.LogCaptureFixture,
@@ -53,7 +53,7 @@ def test_verifier_exception_falls_back_to_supabase_auth(
     supabase.auth().register("token-1", user_id=TEST_USER_ID)
 
     with caplog.at_level(logging.INFO, logger="app.auth"):
-        response = client.post(
+        response = db_client.post(
             "/api/medias/missing/thumbnails",
             json={"width": 8, "height": 8},
             headers={"Authorization": "Bearer token-1"},
@@ -121,8 +121,8 @@ async def test_es256_token_uses_the_subject_as_the_user_id(
     assert "fallback=" not in _logged(caplog)
 
 
-def test_hs256_token_falls_back_to_supabase_auth(
-    jwks_client: TestClient,
+async def test_hs256_token_falls_back_to_supabase_auth(
+    jwks_db_client: TestClient,
     supabase: SqliteSupabasePort,
     caplog: logging.LogCaptureFixture,
 ) -> None:
@@ -130,7 +130,7 @@ def test_hs256_token_falls_back_to_supabase_auth(
     supabase.auth().register(token, user_id=TEST_USER_ID)
 
     with caplog.at_level(logging.INFO, logger="app.auth"):
-        response = jwks_client.post(
+        response = jwks_db_client.post(
             "/api/medias/missing/thumbnails",
             json={"width": 8, "height": 8},
             headers={"Authorization": f"Bearer {token}"},
@@ -146,8 +146,8 @@ def test_hs256_token_falls_back_to_supabase_auth(
     assert token not in logged
 
 
-def test_expired_es256_token_falls_back_to_supabase_auth(
-    jwks_client: TestClient,
+async def test_expired_es256_token_falls_back_to_supabase_auth(
+    jwks_db_client: TestClient,
     supabase: SqliteSupabasePort,
     caplog: logging.LogCaptureFixture,
 ) -> None:
@@ -155,7 +155,7 @@ def test_expired_es256_token_falls_back_to_supabase_auth(
     supabase.auth().register(token, user_id=TEST_USER_ID)
 
     with caplog.at_level(logging.INFO, logger="app.auth"):
-        response = jwks_client.post(
+        response = jwks_db_client.post(
             "/api/medias/missing/thumbnails",
             json={"width": 8, "height": 8},
             headers={"Authorization": f"Bearer {token}"},

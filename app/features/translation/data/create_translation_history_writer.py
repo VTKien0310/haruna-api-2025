@@ -1,31 +1,31 @@
 from typing import Annotated
+from uuid import UUID
 
 from fastapi import Depends
+from sqlmodel.ext.asyncio.session import AsyncSession
 
-from app.ports.supabase import SupabasePortDep
+from app.database import TranslationHistoryRecord
 
 
 class CreateTranslationHistoryWriter:
-    def __init__(self, supabase: SupabasePortDep) -> None:
-        self.__supabase = supabase
-
-    def handle(
+    async def handle(
         self,
+        db_session: AsyncSession,
         owner_id: str,
         source_language: str,
         target_language: str,
         source_text: str,
         translation: str,
     ) -> None:
-        self.__supabase.table_translation_history().insert(
-            {
-                "owner_id": owner_id,
-                "source_language": source_language,
-                "target_language": target_language,
-                "source_text": source_text,
-                "translation": translation,
-            }
-        ).execute()
+        record = TranslationHistoryRecord(
+            owner_id=UUID(owner_id),
+            source_language=source_language,
+            target_language=target_language,
+            source_text=source_text,
+            translation=translation,
+        )
+        db_session.add(record)
+        await db_session.flush()
 
 
 CreateTranslationHistoryWriterDep = Annotated[CreateTranslationHistoryWriter, Depends()]

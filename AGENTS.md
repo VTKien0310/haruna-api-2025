@@ -4,7 +4,7 @@
 
 Haruna API 2025 is the back-end API for HarunaDB, a multipurpose everyday app. The API owns server-side work.
 
-**Stack:** FastAPI, Supabase (auth, object storage, and simple queries), PostgreSQL via SQLModel + SQLAlchemy asyncpg,
+**Stack:** FastAPI, Supabase (auth and object storage), PostgreSQL via SQLModel + SQLAlchemy asyncpg,
 Pydantic + pydantic-settings, Pillow, Python 3.14, uv, Ruff, Fly.io (Docker).
 
 Prioritize **security, maintainability, and clarity** over cleverness. Follow FastAPI and Python best practices. Prefer
@@ -17,7 +17,7 @@ app/
 ├── core/          # Config, bootstrap, logging, error handling, response wrapping
 ├── database/      # SQLModel table models, async sessions, and transactions (no migrations)
 ├── features/      # Domain logic organized by feature (auth, media, ...)
-│   ├── data/      # Readers (queries) and Writers (commands) via Supabase or SQLModel
+│   ├── data/      # Readers (queries) and Writers (commands) via SQLModel
 │   ├── entities/  # Domain models (dataclasses), enums
 │   ├── guards/    # Auth guards (Supabase bearer token)
 │   ├── requests/  # Request DTOs (Pydantic BaseModel)
@@ -43,18 +43,14 @@ Python style and implementation patterns are in
 [doc/conventions-and-standards/restful-api.md](doc/conventions-and-standards/restful-api.md). Application tests are in
 [doc/conventions-and-standards/application-tests.md](doc/conventions-and-standards/application-tests.md).
 
-Services, readers, and writers are classes with `handle()`. Inject dependencies in `__init__` and store them on `__`
-private attributes. Supabase-backed readers and writers inject `SupabasePort`; direct-database readers and writers
-instead receive the current `AsyncSession` through `handle()`. Readers are read-only and may return `Model | None`;
-writers insert, update, or delete. Export each class from its package `__init__.py` (services from
-`services/__init__.py`). Readers and writers also export a `Dep` alias:
+Services, readers, and writers are classes with `handle()`. Inject service dependencies in `__init__` and store them on
+`__` private attributes. Readers and writers receive the current `AsyncSession` through `handle()`. Readers are
+read-only and may return `Model | None`; writers insert, update, or delete. Export each class from its package
+`__init__.py` (services from `services/__init__.py`). Readers and writers also export a `Dep` alias:
 
 ```python
 class FindByUserIdReader:
-    def __init__(self, supabase: SupabasePortDep) -> None:
-        self.__supabase = supabase
-
-    def handle(self, user_id: str) -> User | None:
+    async def handle(self, db_session: AsyncSession, user_id: str) -> User | None:
         ...
 
 
@@ -74,8 +70,8 @@ CurrentAuthenticatedUserDep = Annotated[User, Depends(_get_user_from_supabase_to
 ```
 
 - Request bodies are Pydantic `BaseModel`s in the feature's `requests/`.
-- Domain models that do not map to a DB table are `@dataclass`es in `entities/`, with `@classmethod` factories (for
-  example `from_spb_data`) for Supabase rows.
+- Domain models are `@dataclass`es in `entities/`, with `@classmethod` factories such as `from_db_record` for database
+  records or `from_verified_access_token` for authentication data.
 - Every `__init__.py` re-exports its public API (classes, `Dep` aliases). Import from the package `__init__.py`, not
   deep module paths. Do not skip re-exports for new modules.
 - Organize by feature. Keep services, readers, and writers lean. Extract shared utilities when reuse is justified. Do
@@ -98,14 +94,13 @@ CurrentAuthenticatedUserDep = Annotated[User, Depends(_get_user_from_supabase_to
 The client calls Supabase or this API. Use Supabase when the client can do the work with the Supabase client. Use this
 API when the work must run on the server.
 
-**Supabase:** sign-in and token verification, object storage (upload, download, signed URLs), and simple queries through
-the Supabase client.
+**Supabase:** sign-in and token verification plus object storage (upload, download, signed URLs).
 
 **API:** complex business logic, media processing (thumbnails and image manipulation), and any logic that must stay off
 the client. Client code is inspectable, so that logic does not belong there.
 
-**Direct PostgreSQL:** relational queries and operations that need SQLModel transaction guarantees. A transaction
-covers only work sharing its `AsyncSession`; separate Supabase API and object-storage effects are not rolled back.
+**Direct PostgreSQL:** all server-side relational queries and SQLModel transactions. A transaction covers only work
+sharing its `AsyncSession`; separate Supabase API and object-storage effects are not rolled back.
 Application-level authentication, ownership filters, and authorization remain mandatory because the database role may
 bypass RLS.
 
