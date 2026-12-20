@@ -69,5 +69,15 @@
 - Should prefer guard clauses that return or raise early over deeply nested `if` blocks. _Ex: language checks in
   `TranslateService.handle`_
 - Must raise `AppException(status_code, code, message)` for domain failures. Handlers in `app/core/error.py` and
-  `_WrapResponseMiddleware` wrap the result. Success is `{"ok": true, "content": ...}`. Failure is
-  `{"ok": false, "content": {"error": ...}}`. Routers return the inner value and do not wrap it themselves
+  `_WrapResponseMiddleware` wrap the result. Success is `{"ok": 1, "content": ...}`. Failure is
+  `{"ok": 0, "content": {"error": ...}}`. Routers return the inner value and do not wrap it themselves
+- Must use `BinaryFlag` from `app.core` for boolean response fields, not `bool`. Python values stay boolean; JSON output
+  uses `1`/`0`. _Ex:
+
+  ```python
+  from app.core import BinaryFlag
+  from pydantic import BaseModel
+
+  class ExampleResponse(BaseModel):
+      enabled: BinaryFlag
+  ```

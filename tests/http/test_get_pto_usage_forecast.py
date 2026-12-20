@@ -101,7 +101,7 @@ async def test_get_pto_usage_forecast_returns_current_year_shape(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["ok"] is True
+    assert body["ok"] == 1
     content = body["content"]
     assert set(content) == {
         "year",
@@ -127,8 +127,10 @@ async def test_get_pto_usage_forecast_returns_current_year_shape(
     assert content["average_usage"]["per_workday"] == round(
         1000 / content["elapsed_workdays"], 2
     )
-    assert content["on_track"] is True
-    assert content["budget_exhausted"] is False
+    assert content["on_track"] == 1
+    assert type(content["on_track"]) is int
+    assert content["budget_exhausted"] == 0
+    assert type(content["budget_exhausted"]) is int
     assert content["recommended_usage"] is None
 
 
@@ -214,7 +216,7 @@ async def test_get_pto_usage_forecast_reports_overdraft_and_zero_recommendation(
     content = response.json()["content"]
     assert content["used"] == 1200
     assert content["remaining_balance"] == -200
-    assert content["budget_exhausted"] is True
+    assert content["budget_exhausted"] == 1
     assert content["recommended_usage"]["per_workday"] == 0
 
 
@@ -238,8 +240,8 @@ async def test_get_pto_usage_forecast_recommends_rate_when_projection_is_negativ
     content = response.json()["content"]
     assert content["remaining_balance"] == 1
     assert content["projected_year_end_balance"] < 0
-    assert content["on_track"] is False
-    assert content["budget_exhausted"] is False
+    assert content["on_track"] == 0
+    assert content["budget_exhausted"] == 0
     assert content["recommended_usage"]["per_workday"] == round(
         1 / content["remaining_workdays"], 2
     )

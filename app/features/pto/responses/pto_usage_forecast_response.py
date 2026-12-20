@@ -2,6 +2,8 @@ from datetime import date
 
 from pydantic import BaseModel, Field
 
+from app.core import BinaryFlag
+
 
 class PtoUsageRate(BaseModel):
     per_workday: float = Field(
@@ -42,11 +44,11 @@ class PtoUsageForecastResponse(BaseModel):
     projected_year_end_balance: int = Field(
         description="Projected PTO balance in minutes on December 31 at the current usage rate."
     )
-    on_track: bool = Field(
-        description="Whether the projected year-end balance is zero or greater."
+    on_track: BinaryFlag = Field(
+        description="1 when the projected year-end balance is zero or greater; otherwise 0."
     )
-    budget_exhausted: bool = Field(
-        description="Whether the current remaining balance is already negative."
+    budget_exhausted: BinaryFlag = Field(
+        description="1 when the current remaining balance is already negative; otherwise 0."
     )
     recommended_usage: PtoUsageRate | None = Field(
         description="Maximum usage rate that avoids a negative year-end balance, or null when on track."

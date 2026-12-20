@@ -10,7 +10,7 @@ app/
 │   ├── config.py            # pydantic-settings: Settings class, global `settings` instance
 │   ├── bootstrap.py         # bootstrap_application(): wires FastAPI, middleware, routes
 │   ├── error.py             # AppException, HTTPException handler, validation handler
-│   └── response.py          # _WrapResponseMiddleware: wraps all JSON as {"ok": bool, "content": ...}
+│   └── response.py          # _WrapResponseMiddleware: wraps all JSON as {"ok": 1|0, "content": ...}
 ├── database/
 │   ├── models.py            # All SQLModel table=True models (single file)
 │   ├── session.py           # DbSessionManager, DbSessionManagerDep
@@ -65,8 +65,8 @@ Application-wide infrastructure. Not domain-specific.
   Exception handlers convert to `{"error": {"code", "message", "path"}}` JSON. Use `AppException` for domain errors,
   `HTTPException` for standard HTTP errors.
 - **`response.py`**: `_WrapResponseMiddleware` intercepts every JSON response and rewraps it as
-  `{"ok": true, "content": <original_body>}` (or `{"ok": false, "error": ...}` for errors). Routers return plain
-  dicts/models; wrapping is automatic.
+  `{"ok": 1, "content": <original_body>}` (or `{"ok": 0, "content": {"error": ...}}` for errors). Routers return
+  plain dicts/models; wrapping is automatic.
 
 ### `database/`
 
@@ -147,8 +147,8 @@ database/models.py  →  PostgreSQL
   ▼
 HTTP Response
   │  Response body returned from router handler
-  │  _WrapResponseMiddleware wraps as: {"ok": true, "content": <body>}
-  │  Error handlers wrap as: {"ok": false, "error": {"code", "message", "path"}}
+  │  _WrapResponseMiddleware wraps as: {"ok": 1, "content": <body>}
+  │  Error handlers wrap as: {"ok": 0, "content": {"error": {"code", "message", "path"}}}
 ```
 
 ---
@@ -185,7 +185,7 @@ Success:
 
 ```json
 {
-  "ok": true,
+  "ok": 1,
   "content": <your_return_value>
 }
 ```
@@ -194,11 +194,13 @@ Error (AppException or HTTPException):
 
 ```json
 {
-  "ok": false,
-  "error": {
-    "code": "...",
-    "message": "...",
-    "path": "/api/..."
+  "ok": 0,
+  "content": {
+    "error": {
+      "code": "...",
+      "message": "...",
+      "path": "/api/..."
+    }
   }
 }
 ```
@@ -207,14 +209,16 @@ Validation error (422):
 
 ```json
 {
-  "ok": false,
-  "error": {
-    "code": "validation_error",
-    "message": "...",
-    "details": [
-      ...
-    ],
-    "path": "..."
+  "ok": 0,
+  "content": {
+    "error": {
+      "code": "validation_error",
+      "message": "...",
+      "details": [
+        ...
+      ],
+      "path": "..."
+    }
   }
 }
 ```

@@ -14,7 +14,7 @@ def test_get_missed_check_in_days_requires_authentication(
 
     assert response.status_code == 401
     body = response.json()
-    assert body["ok"] is False
+    assert body["ok"] == 0
     assert body["content"]["error"]["code"] == "unauthorized"
 
 
@@ -33,4 +33,4 @@ async def test_get_missed_check_in_days_returns_the_current_year_list(
     )
 
     assert response.status_code == 200
-    assert response.json() == {"ok": True, "content": []}
+    assert response.json() == {"ok": 1, "content": []}

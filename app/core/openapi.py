@@ -140,7 +140,7 @@ def _wrap_json(response: dict, status_code: object) -> None:
         "type": "object",
         "required": ["ok", "content"],
         "properties": {
-            "ok": {"type": "boolean", "const": code < 400},
+            "ok": {"type": "integer", "const": int(code < 400)},
             "content": schema,
         },
     }

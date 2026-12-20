@@ -6,6 +6,7 @@ from .logging import logger_dependency as logger_dependency
 from .bootstrap import bootstrap_application as bootstrap_application
 from .error import AppException as AppException
 from .openapi import error_response as error_response
+from .binary_flag import BinaryFlag as BinaryFlag
 from .http_client import (
     BasicHttpClientDep as BasicHttpClientDep,
     LongReadHttpClientDep as LongReadHttpClientDep,

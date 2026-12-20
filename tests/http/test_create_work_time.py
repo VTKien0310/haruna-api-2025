@@ -36,7 +36,7 @@ async def test_post_work_time_rejects_a_missing_token(
 
     assert response.status_code == 401
     body = response.json()
-    assert body["ok"] is False
+    assert body["ok"] == 0
     assert body["content"]["error"]["code"] == "unauthorized"
 
 
@@ -70,7 +70,7 @@ async def test_post_work_time_stores_entry_and_affect_row(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["ok"] is True
+    assert body["ok"] == 1
     content = body["content"]
     assert content["date"] == DAY
     assert content["time"] == 1
@@ -142,7 +142,7 @@ async def test_post_work_time_rejects_the_same_type_in_the_same_shift(
 
     assert response.status_code == 409
     body = response.json()
-    assert body["ok"] is False
+    assert body["ok"] == 0
     assert body["content"]["error"]["code"] == "work_time_already_exists"
 
 
@@ -218,5 +218,5 @@ async def test_post_work_time_rejects_invalid_fields(
 
     assert response.status_code == 422
     body = response.json()
-    assert body["ok"] is False
+    assert body["ok"] == 0
     assert body["content"]["error"]["code"] == "validation_error"
