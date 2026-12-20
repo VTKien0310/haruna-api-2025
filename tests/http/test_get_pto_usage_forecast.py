@@ -1,0 +1,245 @@
+from datetime import date, datetime, timezone
+from uuid import UUID, uuid4
+
+from fastapi.testclient import TestClient
+from sqlmodel import SQLModel
+
+from app.database import DbSessionManager, PtoBankRecord, PtoTransactionRecord
+from app.features.attendance.services import GetWorkdayExceptionTodayService
+from tests.factories.database_records import (
+    TEST_PTO_BANK_ID,
+    TEST_USER_ID,
+    TEST_USER_UUID,
+    make_profile_record,
+    make_pto_bank_record,
+)
+from tests.fakes.sqlite_supabase import SqliteSupabasePort
+
+AS_OF = date(2026, 6, 15)
+TOKEN = "forecast-token"
+
+
+class _FixedTodayService:
+    def __init__(self, today: date) -> None:
+        self.__today = today
+
+    def handle(self) -> date:
+        return self.__today
+
+
+def _set_today(client: TestClient, today: date = AS_OF) -> None:
+    client.app.dependency_overrides[GetWorkdayExceptionTodayService] = lambda: (
+        _FixedTodayService(today)
+    )
+
+
+def _bank_record(
+    *,
+    bank_id: UUID = TEST_PTO_BANK_ID,
+    owner_id: UUID = TEST_USER_UUID,
+    budget: int,
+) -> PtoBankRecord:
+    return make_pto_bank_record(
+        id=bank_id,
+        owner_id=owner_id,
+        year=AS_OF.year,
+        annual_balance=budget,
+        seniority_balance=0,
+        extended_balance=0,
+        original_annual_balance=budget,
+        original_seniority_balance=0,
+        original_extended_balance=0,
+    )
+
+
+def _transaction_record(
+    bank_id: UUID,
+    value: int,
+    *,
+    transaction_type: int = 0,
+    exceed_bank_value: int = 0,
+) -> PtoTransactionRecord:
+    return PtoTransactionRecord(
+        pto_bank_id=bank_id,
+        entry_id=uuid4(),
+        cause="time_off_entries_create",
+        type=transaction_type,
+        value=value,
+        exceed_bank_value=exceed_bank_value,
+        created_at=datetime(2026, 6, 1, tzinfo=timezone.utc),
+    )
+
+
+async def _add_records(
+    db_session_manager: DbSessionManager, *records: SQLModel
+) -> None:
+    async with db_session_manager.transaction() as session:
+        session.add_all(records)
+
+
+def _authenticated_headers(supabase: SqliteSupabasePort) -> dict[str, str]:
+    supabase.auth().register(TOKEN, user_id=TEST_USER_ID)
+    return {"Authorization": f"Bearer {TOKEN}"}
+
+
+async def test_get_pto_usage_forecast_returns_current_year_shape(
+    db_client: TestClient,
+    db_session_manager: DbSessionManager,
+    supabase: SqliteSupabasePort,
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+    await _add_records(
+        db_session_manager,
+        make_profile_record(),
+        _bank_record(budget=10_000),
+        _transaction_record(TEST_PTO_BANK_ID, 1200),
+        _transaction_record(TEST_PTO_BANK_ID, 200, transaction_type=1),
+    )
+
+    response = db_client.get("/api/pto/banks/current/forecast", headers=headers)
+
+    assert response.status_code == 200
+    body = response.json()
+    assert body["ok"] is True
+    content = body["content"]
+    assert set(content) == {
+        "year",
+        "as_of",
+        "window_start",
+        "elapsed_workdays",
+        "remaining_workdays",
+        "total_budget",
+        "used",
+        "remaining_balance",
+        "average_usage",
+        "projected_year_end_balance",
+        "on_track",
+        "budget_exhausted",
+        "recommended_usage",
+    }
+    assert content["year"] == AS_OF.year
+    assert content["as_of"] == AS_OF.isoformat()
+    assert content["total_budget"] == 10_000
+    assert content["used"] == 1000
+    assert content["remaining_balance"] == 9000
+    assert content["elapsed_workdays"] > 0
+    assert content["average_usage"]["per_workday"] == round(
+        1000 / content["elapsed_workdays"], 2
+    )
+    assert content["on_track"] is True
+    assert content["budget_exhausted"] is False
+    assert content["recommended_usage"] is None
+
+
+async def test_get_pto_usage_forecast_returns_404_for_missing_bank(
+    db_client: TestClient,
+    db_session_manager: DbSessionManager,
+    supabase: SqliteSupabasePort,
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+    await _add_records(db_session_manager, make_profile_record())
+
+    response = db_client.get("/api/pto/banks/current/forecast", headers=headers)
+
+    assert response.status_code == 404
+    assert response.json()["content"]["error"]["code"] == "pto_bank_not_found"
+
+
+async def test_get_pto_usage_forecast_returns_404_for_missing_profile(
+    db_client: TestClient, supabase: SqliteSupabasePort
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+
+    response = db_client.get("/api/pto/banks/current/forecast", headers=headers)
+
+    assert response.status_code == 404
+    assert response.json()["content"]["error"]["code"] == "profile_not_found"
+
+
+async def test_get_pto_usage_forecast_requires_authentication(
+    db_client: TestClient,
+) -> None:
+    response = db_client.get("/api/pto/banks/current/forecast")
+
+    assert response.status_code == 401
+    assert response.json()["content"]["error"]["code"] == "unauthorized"
+
+
+async def test_get_pto_usage_forecast_ignores_other_users_bank_and_transactions(
+    db_client: TestClient,
+    db_session_manager: DbSessionManager,
+    supabase: SqliteSupabasePort,
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+    other_owner_id = uuid4()
+    other_bank_id = uuid4()
+    await _add_records(
+        db_session_manager,
+        make_profile_record(),
+        _bank_record(budget=5000),
+        _bank_record(bank_id=other_bank_id, owner_id=other_owner_id, budget=20_000),
+        _transaction_record(other_bank_id, 10_000),
+    )
+
+    response = db_client.get("/api/pto/banks/current/forecast", headers=headers)
+
+    assert response.status_code == 200
+    content = response.json()["content"]
+    assert content["total_budget"] == 5000
+    assert content["used"] == 0
+    assert content["remaining_balance"] == 5000
+
+
+async def test_get_pto_usage_forecast_reports_overdraft_and_zero_recommendation(
+    db_client: TestClient,
+    db_session_manager: DbSessionManager,
+    supabase: SqliteSupabasePort,
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+    await _add_records(
+        db_session_manager,
+        make_profile_record(),
+        _bank_record(budget=1000),
+        _transaction_record(TEST_PTO_BANK_ID, 1200, exceed_bank_value=200),
+    )
+
+    response = db_client.get("/api/pto/banks/current/forecast", headers=headers)
+
+    assert response.status_code == 200
+    content = response.json()["content"]
+    assert content["used"] == 1200
+    assert content["remaining_balance"] == -200
+    assert content["budget_exhausted"] is True
+    assert content["recommended_usage"]["per_workday"] == 0
+
+
+async def test_get_pto_usage_forecast_recommends_rate_when_projection_is_negative(
+    db_client: TestClient,
+    db_session_manager: DbSessionManager,
+    supabase: SqliteSupabasePort,
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+    await _add_records(
+        db_session_manager,
+        make_profile_record(),
+        _bank_record(budget=10_000),
+        _transaction_record(TEST_PTO_BANK_ID, 9999),
+    )
+
+    response = db_client.get("/api/pto/banks/current/forecast", headers=headers)
+
+    assert response.status_code == 200
+    content = response.json()["content"]
+    assert content["remaining_balance"] == 1
+    assert content["projected_year_end_balance"] < 0
+    assert content["on_track"] is False
+    assert content["budget_exhausted"] is False
+    assert content["recommended_usage"]["per_workday"] == round(
+        1 / content["remaining_workdays"], 2
+    )
