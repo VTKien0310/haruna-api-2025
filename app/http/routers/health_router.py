@@ -17,7 +17,7 @@ router = APIRouter(prefix="/health", tags=["health"])
         '{"status": "ok"} as long as the service can serve requests. No '
         "authentication is required so that external monitors and platform "
         "probes can reach the endpoint. The global response envelope wraps "
-        'the body as {"ok": true, "content": {"status": "ok"}}. '
+        'the body as {"ok": 1, "content": {"status": "ok"}}. '
         "No request body, query string, or path parameters are accepted.\n\n"
         "Responses:\n"
         "- 200: success with status ok"

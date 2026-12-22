@@ -53,8 +53,9 @@ are stricter or newer than this checklist.
   Path parameters use `snake_case` (for example `/medias/{media_id}/thumbnails`, `/translation/translate`).
 * One route performs one action.
 * GET must not modify data and must not take a request body. Use a query string or a path parameter.
-* Routers return the inner value. They do not wrap `{"ok": true, "content": ...}` themselves. `_WrapResponseMiddleware`
-  wraps success. Failure is `{"ok": false, "content": {"error": ...}}` from `AppException` or `HTTPException`.
+* Routers return the inner value. They do not wrap `{"ok": 1, "content": ...}` themselves. `_WrapResponseMiddleware`
+  wraps success. Failure is `{"ok": 0, "content": {"error": ...}}` from `AppException` or `HTTPException`.
+* Response model flags use `BinaryFlag` from `app.core`, not `bool`; JSON flags are integers `0`/`1`.
 
 ### 5. Architecture
 
@@ -256,7 +257,7 @@ Return the full review as Markdown using this structure. For a branch review, re
 ### 4. HTTP API
 
 - **JSON API query strings**: [✓/✗] — query string format
-- **Response envelope**: [✓/✗] — routers return the inner value
+- **Response envelope**: [✓/✗] — routers return the inner value; response flags use `BinaryFlag` and serialize as `0`/`1`
 - **Field names**: [✓/✗] — snake_case
 - **Routes**: [✓/✗] — `/api`, `-` segments, snake_case params, one action
 - **GET safety**: [✓/✗] — no mutation and no request body

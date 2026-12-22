@@ -18,7 +18,7 @@ class _WrapResponseMiddleware(BaseHTTPMiddleware):
 
             original_data = json.loads(body)
             is_ok = response.status_code < 400
-            wrapped = {"ok": is_ok, "content": original_data}
+            wrapped = {"ok": int(is_ok), "content": original_data}
 
             return JSONResponse(
                 content=wrapped,

@@ -79,8 +79,9 @@ CurrentAuthenticatedUserDep = Annotated[User, Depends(_get_user_from_supabase_to
 - Use strong typing on signatures and attributes. Avoid `Any` unless justified. Prefer `__` private methods.
 - Match existing style. Be explicit. Comment only when it adds real value. Leave no dead code, commented-out blocks, or
   placeholders unless asked.
-- Domain errors use `AppException`. Standard HTTP errors use `HTTPException`. Success responses are wrapped
-  automatically by middleware as `{"ok": true, "content": ...}`.
+- Domain errors use `AppException`. Standard HTTP errors use `HTTPException`. Success responses are wrapped as
+  `{"ok": 1, "content": ...}`; failures use `{"ok": 0, "content": {"error": ...}}`.
+- Response model flags use `BinaryFlag` from `app.core`, never Python `bool`.
 - Log with `get_logger` from `app.core`. `get_logger("auth")` is `app.auth`. A FastAPI-built feature dependency uses
   its feature's `<Name>LoggerDep` from `app/features/<feature>/logger.py`; for example, `AuthenticationLoggerDep`
   injects `app.auth`. Port constructors use `Annotated[logging.Logger, Depends(logger_dependency(name))]` directly. Tests override

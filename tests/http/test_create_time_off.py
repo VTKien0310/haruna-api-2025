@@ -33,7 +33,7 @@ async def test_post_time_off_rejects_a_missing_token(db_client: TestClient) -> N
 
     assert response.status_code == 401
     body = response.json()
-    assert body["ok"] is False
+    assert body["ok"] == 0
     assert body["content"]["error"]["code"] == "unauthorized"
 
 
@@ -66,7 +66,7 @@ async def test_post_time_off_stores_a_range_and_affect_rows(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["ok"] is True
+    assert body["ok"] == 1
     content = body["content"]
     assert [entry["date"] for entry in content] == [
         "2026-01-05",
@@ -142,7 +142,7 @@ async def test_post_time_off_reports_a_conflicting_shift(
 
     assert response.status_code == 409
     body = response.json()
-    assert body["ok"] is False
+    assert body["ok"] == 0
     assert body["content"]["error"]["code"] == "time_off_already_exists"
     assert FIRST_DAY in body["content"]["error"]["message"]
 
@@ -174,5 +174,5 @@ async def test_post_time_off_rejects_invalid_fields(
 
     assert response.status_code == 422
     body = response.json()
-    assert body["ok"] is False
+    assert body["ok"] == 0
     assert body["content"]["error"]["code"] == "validation_error"

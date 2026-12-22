@@ -7,6 +7,16 @@ from app.core.config import settings
 from app.core.response import apply_global_response_interface
 
 
+def _contains_boolean_type(node: object) -> bool:
+    if isinstance(node, dict):
+        return node.get("type") == "boolean" or any(
+            _contains_boolean_type(value) for value in node.values()
+        )
+    if isinstance(node, list):
+        return any(_contains_boolean_type(item) for item in node)
+    return False
+
+
 def test_openapi_is_served_without_response_envelope(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -24,6 +34,38 @@ def test_openapi_is_served_without_response_envelope(
         assert "content" not in schema
         assert client.get("/docs").status_code == 200
         assert client.get("/redoc").status_code == 200
+
+
+def test_openapi_documents_integer_envelope_flags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(settings, "APP_ENABLE_DOCS", True)
+    schema = create_app().openapi()
+
+    health_response = schema["paths"]["/health"]["get"]["responses"]["200"]
+    health_schema = health_response["content"]["application/json"]["schema"]
+    assert health_schema["properties"]["ok"] == {"type": "integer", "const": 1}
+
+    forecast_error = schema["paths"]["/api/pto/banks/current/forecast"]["get"][
+        "responses"
+    ]["401"]
+    error_schema = forecast_error["content"]["application/json"]["schema"]
+    assert error_schema["properties"]["ok"] == {"type": "integer", "const": 0}
+
+    forecast_response = schema["paths"]["/api/pto/banks/current/forecast"]["get"][
+        "responses"
+    ]["200"]
+    forecast_schema = forecast_response["content"]["application/json"]["schema"]
+    forecast_schema = forecast_schema["properties"]["content"]
+    if "$ref" in forecast_schema:
+        schema_name = forecast_schema["$ref"].rsplit("/", 1)[-1]
+        forecast_schema = schema["components"]["schemas"][schema_name]
+    forecast_properties = forecast_schema["properties"]
+    for flag in ("on_track", "budget_exhausted"):
+        assert forecast_properties[flag]["type"] == "integer"
+        assert forecast_properties[flag]["enum"] == [0, 1]
+
+    assert not _contains_boolean_type(schema)
 
 
 def test_configured_openapi_url_is_served_without_response_envelope() -> None:
@@ -46,4 +88,6 @@ def test_documentation_routes_are_disabled(
         response = client.get(path)
 
     assert response.status_code == 404
-    assert response.json()["ok"] is False
+    body = response.json()
+    assert body["ok"] == 0
+    assert type(body["ok"]) is int

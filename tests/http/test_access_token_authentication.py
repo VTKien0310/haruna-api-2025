@@ -115,7 +115,7 @@ async def test_es256_token_uses_the_subject_as_the_user_id(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["ok"] is True
+    assert body["ok"] == 1
     assert body["content"]["owner_id"] == TEST_USER_ID
     assert "path=local" in _logged(caplog)
     assert "fallback=" not in _logged(caplog)

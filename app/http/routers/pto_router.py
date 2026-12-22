@@ -8,7 +8,11 @@ from app.features.authentication.guards import (
     CurrentAuthenticatedUserDep,
 )
 from app.features.pto.entities import PtoBank
-from app.features.pto.services import GetOrCreatePtoBankServiceDep
+from app.features.pto.responses import PtoUsageForecastResponse
+from app.features.pto.services import (
+    GetOrCreatePtoBankServiceDep,
+    GetPtoUsageForecastServiceDep,
+)
 
 router = APIRouter(prefix="/pto", tags=["pto"], dependencies=[AuthenticatedGuardDep])
 
@@ -44,3 +48,32 @@ async def put_pto_bank(
     get_or_create_service: GetOrCreatePtoBankServiceDep,
 ) -> PtoBank:
     return await get_or_create_service.handle(user.id, year)
+
+
+@router.get(
+    "/banks/current/forecast",
+    summary="GET /api/pto/banks/current/forecast",
+    description=(
+        "Return the caller's current-year PTO usage averages and projected December 31 balance, "
+        "using net PTO transactions and scheduled workdays. A sustainable usage rate is included "
+        "when the projection is negative.\n\n"
+        "Auth: bearer token via AuthenticatedGuardDep.\n\n"
+        "Responses:\n"
+        "- 200: the current-year PTO usage forecast in minutes\n"
+        "- 401: unauthorized when the bearer token is missing or rejected\n"
+        "- 404: profile_not_found when the caller has no profile; pto_bank_not_found when the caller has no current-year bank\n"
+        "- 422: validation_error when request or dependency inputs are invalid\n"
+    ),
+    responses={
+        status.HTTP_404_NOT_FOUND: error_response(
+            "The caller's profile was not found (profile_not_found), or the caller has no current-year PTO bank (pto_bank_not_found).",
+            "profile_not_found",
+            "pto_bank_not_found",
+        ),
+    },
+)
+async def get_pto_usage_forecast(
+    user: CurrentAuthenticatedUserDep,
+    get_forecast_service: GetPtoUsageForecastServiceDep,
+) -> PtoUsageForecastResponse:
+    return await get_forecast_service.handle(user.id)

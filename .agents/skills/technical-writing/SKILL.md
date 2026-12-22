@@ -190,7 +190,7 @@ A route summary or description is one dry reference sentence in the present tens
 1. Read the page you are changing, and read a sibling page in the same directory before starting a new one.
 2. Name the mode. Keep the mode the file already has.
 3. Read the code, command, or design note the page names. The word list is those files: `AppException`, `handle()`,
-   `SupabasePort`, `AuthenticatedGuardDep`, `app/http/`, `app/features/`, `{"ok": true, "content": ...}`.
+   `SupabasePort`, `AuthenticatedGuardDep`, `app/http/`, `app/features/`, `{"ok": 1, "content": ...}`.
 4. Draft in that one mode. Confirm every path, symbol, command, and count against the code. If you cannot confirm a
    number, omit it.
 5. Read the page once as a tired engineer. You can name the mode in one word. Every code span exists. No sentence

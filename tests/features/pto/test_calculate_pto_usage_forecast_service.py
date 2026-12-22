@@ -1,0 +1,215 @@
+from datetime import date, datetime
+from uuid import uuid4
+
+import pytest
+
+from app.features.attendance.entities import WorkdayExceptionTime
+from app.features.pto.entities import (
+    PtoBank,
+    PtoTransaction,
+    PtoTransactionCause,
+    PtoTransactionType,
+)
+from app.features.pto.services import CalculatePtoUsageForecastService
+
+MORNING = WorkdayExceptionTime.MORNING
+AFTERNOON = WorkdayExceptionTime.AFTERNOON
+FULL_DAY = {MORNING, AFTERNOON}
+TODAY = date(2026, 1, 5)
+
+
+def _bank(total_budget: int = 10_000) -> PtoBank:
+    return PtoBank(
+        id="bank-id",
+        owner_id="owner-id",
+        annual_balance=total_budget,
+        extended_balance=0,
+        seniority_balance=0,
+        original_annual_balance=total_budget,
+        original_extended_balance=0,
+        original_seniority_balance=0,
+        year=2026,
+        created_at=datetime(2026, 1, 1),
+        updated_at=datetime(2026, 1, 1),
+    )
+
+
+def _transaction(value: int, transaction_type: PtoTransactionType) -> PtoTransaction:
+    return PtoTransaction(
+        id=str(uuid4()),
+        pto_bank_id="bank-id",
+        entry_id=str(uuid4()),
+        cause=PtoTransactionCause.TIME_OFF_CREATE,
+        type=transaction_type,
+        value=value,
+        exceed_bank_value=0,
+        created_at=datetime(2026, 1, 2),
+    )
+
+
+def _forecast(
+    *,
+    bank: PtoBank | None = None,
+    transactions: list[PtoTransaction] | None = None,
+    today: date = TODAY,
+    window_start: date = date(2026, 1, 1),
+    scheduled_shifts_by_date: dict[date, set[WorkdayExceptionTime]] | None = None,
+):
+    return CalculatePtoUsageForecastService().handle(
+        bank or _bank(),
+        transactions or [],
+        today,
+        window_start,
+        scheduled_shifts_by_date or {},
+    )
+
+
+def test_on_track_forecast_uses_net_usage_and_returns_no_recommendation() -> None:
+    shifts = {
+        date(2026, 1, 2): FULL_DAY,
+        date(2026, 1, 3): set(),
+        date(2026, 1, 4): set(),
+        date(2026, 1, 5): {MORNING},
+    }
+
+    result = _forecast(
+        bank=_bank(1000),
+        transactions=[_transaction(100, PtoTransactionType.DECREASE)],
+        scheduled_shifts_by_date=shifts,
+    )
+
+    assert result.elapsed_workdays == 1
+    assert result.remaining_workdays == 0.5
+    assert result.used == 100
+    assert result.remaining_balance == 900
+    assert result.average_usage.per_workday == 100
+    assert result.average_usage.per_week == 500
+    assert result.on_track is True
+    assert result.budget_exhausted is False
+    assert result.recommended_usage is None
+
+
+def test_negative_projection_returns_maximum_sustainable_rate() -> None:
+    shifts = {
+        date(2026, 1, 2): FULL_DAY,
+        date(2026, 1, 5): FULL_DAY,
+        date(2026, 1, 6): FULL_DAY,
+    }
+
+    result = _forecast(
+        bank=_bank(2400),
+        transactions=[_transaction(1000, PtoTransactionType.DECREASE)],
+        scheduled_shifts_by_date=shifts,
+    )
+
+    assert result.elapsed_workdays == 1
+    assert result.remaining_workdays == 2
+    assert result.projected_year_end_balance == -600
+    assert result.on_track is False
+    assert result.recommended_usage is not None
+    assert result.recommended_usage.per_workday == 700
+    assert result.recommended_usage.per_week == 3500
+    assert result.recommended_usage.per_month == 175
+
+
+def test_overdraft_is_included_and_recommended_rate_is_zero() -> None:
+    result = _forecast(
+        bank=_bank(1000),
+        transactions=[_transaction(1200, PtoTransactionType.DECREASE)],
+        scheduled_shifts_by_date={
+            date(2026, 1, 2): FULL_DAY,
+            date(2026, 1, 5): FULL_DAY,
+        },
+    )
+
+    assert result.used == 1200
+    assert result.remaining_balance == -200
+    assert result.budget_exhausted is True
+    assert result.recommended_usage is not None
+    assert result.recommended_usage.per_workday == 0
+
+
+def test_restoration_reduces_net_usage() -> None:
+    result = _forecast(
+        bank=_bank(1000),
+        transactions=[
+            _transaction(300, PtoTransactionType.DECREASE),
+            _transaction(100, PtoTransactionType.INCREASE),
+        ],
+    )
+
+    assert result.used == 200
+    assert result.remaining_balance == 800
+
+
+def test_half_shifts_count_as_half_workdays_and_weekends_without_shifts_count_zero() -> (
+    None
+):
+    result = _forecast(
+        bank=_bank(1000),
+        transactions=[_transaction(100, PtoTransactionType.DECREASE)],
+        scheduled_shifts_by_date={
+            date(2026, 1, 2): {MORNING},
+            date(2026, 1, 3): set(),
+            date(2026, 1, 5): {AFTERNOON},
+        },
+    )
+
+    assert result.elapsed_workdays == 0.5
+    assert result.remaining_workdays == 0.5
+    assert result.average_usage.per_workday == 200
+
+
+def test_no_elapsed_workdays_returns_zero_average_and_remaining_balance_projection() -> (
+    None
+):
+    result = _forecast(
+        bank=_bank(2000),
+        transactions=[_transaction(200, PtoTransactionType.DECREASE)],
+        today=date(2026, 1, 1),
+        scheduled_shifts_by_date={date(2026, 1, 1): FULL_DAY},
+    )
+
+    assert result.elapsed_workdays == 0
+    assert result.average_usage.per_workday == 0
+    assert result.projected_year_end_balance == result.remaining_balance == 1800
+
+
+def test_midyear_window_start_excludes_earlier_scheduled_workdays() -> None:
+    result = _forecast(
+        bank=_bank(10_000),
+        transactions=[_transaction(200, PtoTransactionType.DECREASE)],
+        today=date(2026, 6, 4),
+        window_start=date(2026, 6, 1),
+        scheduled_shifts_by_date={
+            date(2026, 5, 29): FULL_DAY,
+            date(2026, 6, 1): FULL_DAY,
+            date(2026, 6, 2): {MORNING},
+            date(2026, 6, 4): FULL_DAY,
+        },
+    )
+
+    assert result.window_start == date(2026, 6, 1)
+    assert result.elapsed_workdays == 1.5
+    assert result.remaining_workdays == 1
+    assert result.average_usage.per_workday == 133.33
+
+
+@pytest.mark.parametrize(
+    ("transaction_values", "expected_used"),
+    [
+        pytest.param([(10, PtoTransactionType.DECREASE)], 10, id="decrease"),
+        pytest.param([(10, PtoTransactionType.INCREASE)], -10, id="increase"),
+    ],
+)
+def test_transaction_values_are_netted(
+    transaction_values: list[tuple[int, PtoTransactionType]], expected_used: int
+) -> None:
+    result = _forecast(
+        transactions=[
+            _transaction(value, transaction_type)
+            for value, transaction_type in transaction_values
+        ]
+    )
+
+    assert result.used == expected_used

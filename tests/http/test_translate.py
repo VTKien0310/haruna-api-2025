@@ -36,7 +36,7 @@ async def test_translate_persists_history_through_the_database_backed_route(
 
     assert response.status_code == 200
     assert response.json() == {
-        "ok": True,
+        "ok": 1,
         "content": {"translated_text": "こんにちは"},
     }
     async with db_session_manager.session() as session:

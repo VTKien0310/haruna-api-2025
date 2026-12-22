@@ -94,8 +94,8 @@ envelope. Routers return the inner value and do not build `{"ok": ...}` themselv
 
 `_WrapResponseMiddleware` in `app/core/response.py` wraps every `application/json` body:
 
-* success (`status < 400`): `{"ok": true, "content": <inner value>}`
-* failure: `{"ok": false, "content": <handler body>}`
+* success (`status < 400`): `{"ok": 1, "content": <inner value>}`
+* failure: `{"ok": 0, "content": <handler body>}`
 
 Handlers in `app/core/error.py` build the handler body before that wrap:
 
@@ -207,7 +207,7 @@ def apply_openapi_schema(app: FastAPI) -> None:
     "type": "object",
     "required": ["ok", "content"],
     "properties": {
-        "ok": {"type": "boolean", "const": status_code < 400},
+        "ok": {"type": "integer", "const": int(status_code < 400)},
         "content": inner_schema,
     },
 }

@@ -17,7 +17,7 @@ async def test_put_pto_bank_rejects_a_missing_token(db_client: TestClient) -> No
 
     assert response.status_code == 401
     body = response.json()
-    assert body["ok"] is False
+    assert body["ok"] == 0
     assert body["content"]["error"]["code"] == "unauthorized"
 
 
@@ -37,7 +37,7 @@ async def test_put_pto_bank_creates_the_current_year_bank(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["ok"] is True
+    assert body["ok"] == 1
     content = body["content"]
     assert content["owner_id"] == TEST_USER_ID
     assert content["year"] == date.today().year
@@ -70,7 +70,7 @@ async def test_put_pto_bank_views_an_existing_past_year_record(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["ok"] is True
+    assert body["ok"] == 1
     assert body["content"]["id"] == str(TEST_PTO_BANK_ID)
     assert body["content"]["annual_balance"] == 100
 
@@ -91,5 +91,5 @@ async def test_put_pto_bank_reports_a_missing_past_year_record(
 
     assert response.status_code == 404
     body = response.json()
-    assert body["ok"] is False
+    assert body["ok"] == 0
     assert body["content"]["error"]["code"] == "pto_bank_not_found"
