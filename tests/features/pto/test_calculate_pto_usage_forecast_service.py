@@ -213,3 +213,72 @@ def test_transaction_values_are_netted(
     )
 
     assert result.used == expected_used
+
+
+SHIFTS_AROUND_TODAY = {
+    date(2026, 1, 2): FULL_DAY,
+    date(2026, 1, 5): FULL_DAY,
+    date(2026, 1, 6): FULL_DAY,
+}
+
+
+def _dated_forecast(
+    dated_transactions: list[tuple[PtoTransaction, date]],
+    bank: PtoBank | None = None,
+):
+    return CalculatePtoUsageForecastService().handle(
+        bank or _bank(2400),
+        [transaction for transaction, _ in dated_transactions],
+        TODAY,
+        date(2026, 1, 1),
+        SHIFTS_AROUND_TODAY,
+        {transaction.id: day for transaction, day in dated_transactions},
+    )
+
+
+def test_future_booked_leave_is_excluded_from_used_to_date_and_rate() -> None:
+    past = _transaction(100, PtoTransactionType.DECREASE)
+    future = _transaction(400, PtoTransactionType.DECREASE)
+
+    result = _dated_forecast([(past, date(2026, 1, 2)), (future, date(2026, 1, 6))])
+
+    assert result.elapsed_workdays == 1
+    assert result.used == 100
+    assert result.average_usage.per_workday == 100
+    # Future booked leave is already deducted, so it still reduces the balance.
+    assert result.remaining_balance == 1900
+    assert result.projected_year_end_balance == 1700
+
+
+def test_leave_dated_today_counts_as_used_to_date() -> None:
+    today_leave = _transaction(150, PtoTransactionType.DECREASE)
+
+    result = _dated_forecast([(today_leave, TODAY)])
+
+    assert result.used == 150
+    assert result.average_usage.per_workday == 150
+    assert result.remaining_balance == 2250
+
+
+def test_past_leave_counts_as_used_to_date() -> None:
+    past_leave = _transaction(250, PtoTransactionType.DECREASE)
+
+    result = _dated_forecast([(past_leave, date(2026, 1, 2))])
+
+    assert result.used == 250
+    assert result.average_usage.per_workday == 250
+    assert result.remaining_balance == 2150
+
+
+def test_future_restoration_is_excluded_from_used_to_date() -> None:
+    future_leave = _transaction(400, PtoTransactionType.DECREASE)
+    future_restoration = _transaction(100, PtoTransactionType.INCREASE)
+    future_day = date(2026, 1, 6)
+
+    result = _dated_forecast(
+        [(future_leave, future_day), (future_restoration, future_day)]
+    )
+
+    assert result.used == 0
+    assert result.average_usage.per_workday == 0
+    assert result.remaining_balance == 2100
