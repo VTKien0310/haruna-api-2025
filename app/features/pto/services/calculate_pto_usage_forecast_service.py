@@ -16,6 +16,7 @@ class CalculatePtoUsageForecastService:
         today: date,
         window_start: date,
         scheduled_shifts_by_date: dict[date, set[WorkdayExceptionTime]],
+        entry_dates_by_transaction_id: dict[str, date] | None = None,
     ) -> PtoUsageForecastResponse:
         year_start = date(today.year, 1, 1)
         year_end = date(today.year, 12, 31)
@@ -33,18 +34,25 @@ class CalculatePtoUsageForecastService:
             year_start, year_end, scheduled_shifts_by_date
         )
 
-        used = sum(
-            transaction.value
-            if transaction.type == PtoTransactionType.DECREASE
-            else -transaction.value
-            for transaction in transactions
+        committed = self.__net_usage(transactions)
+        entry_dates = entry_dates_by_transaction_id or {}
+        # Usage to date only counts leave dated on or before today; booked leave
+        # for future dates is committed but not used yet.
+        used = self.__net_usage(
+            [
+                transaction
+                for transaction in transactions
+                if entry_dates.get(transaction.id, today) <= today
+            ]
         )
         total_budget = (
             bank.original_annual_balance
             + bank.original_seniority_balance
             + bank.original_extended_balance
         )
-        remaining_balance = total_budget - used
+        # Future booked leave is already deducted from the bank, so it still
+        # reduces the remaining balance and the projection.
+        remaining_balance = total_budget - committed
         per_workday = used / elapsed_workdays if elapsed_workdays else 0.0
         projected_year_end_balance = int(
             round(remaining_balance - per_workday * remaining_workdays)
@@ -77,6 +85,15 @@ class CalculatePtoUsageForecastService:
             on_track=on_track,
             budget_exhausted=remaining_balance < 0,
             recommended_usage=recommended_usage,
+        )
+
+    @staticmethod
+    def __net_usage(transactions: list[PtoTransaction]) -> int:
+        return sum(
+            transaction.value
+            if transaction.type == PtoTransactionType.DECREASE
+            else -transaction.value
+            for transaction in transactions
         )
 
     @staticmethod

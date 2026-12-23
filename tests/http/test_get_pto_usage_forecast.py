@@ -1,10 +1,24 @@
-from datetime import date, datetime, timezone
+from datetime import date, datetime, time, timezone
 from uuid import UUID, uuid4
 
+import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import SQLModel
 
-from app.database import DbSessionManager, PtoBankRecord, PtoTransactionRecord
+from app.database import (
+    CheckInEntryRecord,
+    DbSessionManager,
+    LeaveWorkEntryRecord,
+    MissCheckInEntryRecord,
+    PtoAffectEntryRecord,
+    PtoBankRecord,
+    PtoTransactionRecord,
+    RemoteWorkEntryRecord,
+    TimeOffEntryRecord,
+    WorkTimeEntryRecord,
+)
+from app.features.attendance.entities import TimeOffType
+from app.features.pto.entities import PtoAffectEntryType
 from app.features.attendance.services import GetWorkdayExceptionTodayService
 from tests.factories.database_records import (
     TEST_PTO_BANK_ID,
@@ -245,3 +259,159 @@ async def test_get_pto_usage_forecast_recommends_rate_when_projection_is_negativ
     assert content["recommended_usage"]["per_workday"] == round(
         1 / content["remaining_workdays"], 2
     )
+
+
+def _linked_time_off(
+    day: date,
+    value: int,
+    *,
+    transaction_type: int = 0,
+    bank_id: UUID = TEST_PTO_BANK_ID,
+    owner_id: UUID = TEST_USER_UUID,
+) -> tuple[list[SQLModel], PtoTransactionRecord]:
+    entry = TimeOffEntryRecord(date=day, type=TimeOffType.FULL_DAY)
+    affect = PtoAffectEntryRecord(
+        owner_id=owner_id,
+        entry_id=entry.id,
+        entry_type=PtoAffectEntryType.TIME_OFF.value,
+        no_deduction=0,
+        title="Time off",
+        note="",
+    )
+    transaction = PtoTransactionRecord(
+        pto_bank_id=bank_id,
+        entry_id=affect.id,
+        cause="time_off_entries_create",
+        type=transaction_type,
+        value=value,
+        exceed_bank_value=0,
+        created_at=datetime(2026, 6, 1, tzinfo=timezone.utc),
+    )
+    return [entry, affect, transaction], transaction
+
+
+async def test_get_pto_usage_forecast_excludes_future_booked_leave_from_used(
+    db_client: TestClient,
+    db_session_manager: DbSessionManager,
+    supabase: SqliteSupabasePort,
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+    past_records, _ = _linked_time_off(date(2026, 6, 10), 300)
+    future_records, _ = _linked_time_off(date(2026, 6, 20), 500)
+    await _add_records(
+        db_session_manager,
+        make_profile_record(),
+        _bank_record(budget=10_000),
+        *past_records,
+        *future_records,
+    )
+
+    response = db_client.get("/api/pto/banks/current/forecast", headers=headers)
+
+    assert response.status_code == 200
+    content = response.json()["content"]
+    assert content["used"] == 300
+    assert content["average_usage"]["per_workday"] == round(
+        300 / content["elapsed_workdays"], 2
+    )
+    assert content["remaining_balance"] == 9200
+    assert content["projected_year_end_balance"] == round(
+        9200 - 300 / content["elapsed_workdays"] * content["remaining_workdays"]
+    )
+
+
+@pytest.mark.parametrize(
+    "leave_day",
+    [
+        pytest.param(AS_OF, id="today"),
+        pytest.param(date(2026, 6, 10), id="past"),
+    ],
+)
+async def test_get_pto_usage_forecast_counts_leave_dated_today_or_earlier(
+    db_client: TestClient,
+    db_session_manager: DbSessionManager,
+    supabase: SqliteSupabasePort,
+    leave_day: date,
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+    records, _ = _linked_time_off(leave_day, 240)
+    await _add_records(
+        db_session_manager,
+        make_profile_record(),
+        _bank_record(budget=10_000),
+        *records,
+    )
+
+    response = db_client.get("/api/pto/banks/current/forecast", headers=headers)
+
+    assert response.status_code == 200
+    content = response.json()["content"]
+    assert content["used"] == 240
+    assert content["remaining_balance"] == 9760
+
+
+async def test_get_pto_usage_forecast_resolves_dates_for_every_entry_type(
+    db_client: TestClient,
+    db_session_manager: DbSessionManager,
+    supabase: SqliteSupabasePort,
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+    future_day = date(2026, 6, 20)
+    entries = [
+        (
+            PtoAffectEntryType.CHECK_IN,
+            CheckInEntryRecord(date=future_day, time=time(9)),
+        ),
+        (
+            PtoAffectEntryType.REMOTE_WORK,
+            RemoteWorkEntryRecord(date=future_day, type=0),
+        ),
+        (
+            PtoAffectEntryType.WORK_TIME,
+            WorkTimeEntryRecord(date=future_day, type=0, duration=60, time=0),
+        ),
+        (
+            PtoAffectEntryType.LEAVE_WORK,
+            LeaveWorkEntryRecord(date=future_day, start=time(9), end=time(10)),
+        ),
+        (
+            PtoAffectEntryType.MISS_CHECK_IN,
+            MissCheckInEntryRecord(date=future_day, penalty=50),
+        ),
+    ]
+    records: list[SQLModel] = [make_profile_record(), _bank_record(budget=10_000)]
+    for entry_type, entry in entries:
+        affect = PtoAffectEntryRecord(
+            owner_id=TEST_USER_UUID,
+            entry_id=entry.id,
+            entry_type=entry_type.value,
+            no_deduction=0,
+            title="Future entry",
+            note="",
+        )
+        records.extend(
+            [
+                entry,
+                affect,
+                PtoTransactionRecord(
+                    pto_bank_id=TEST_PTO_BANK_ID,
+                    entry_id=affect.id,
+                    cause=f"{entry_type.value}_create",
+                    type=0,
+                    value=50,
+                    exceed_bank_value=0,
+                    created_at=datetime(2026, 6, 1, tzinfo=timezone.utc),
+                ),
+            ]
+        )
+    await _add_records(db_session_manager, *records)
+
+    response = db_client.get("/api/pto/banks/current/forecast", headers=headers)
+
+    assert response.status_code == 200
+    content = response.json()["content"]
+    assert content["used"] == 0
+    assert content["remaining_balance"] == 9750

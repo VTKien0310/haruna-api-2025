@@ -33,13 +33,13 @@ class PtoUsageForecastResponse(BaseModel):
         description="Original annual, seniority, and extended PTO budget in minutes."
     )
     used: int = Field(
-        description="Net PTO usage in minutes, calculated from decreases minus increases."
+        description="Net PTO usage to date in minutes, counting only leave dated on or before today."
     )
     remaining_balance: int = Field(
-        description="Current budget remaining in minutes; may be negative."
+        description="Current budget remaining in minutes after all committed leave, including future booked leave; may be negative."
     )
     average_usage: PtoUsageRate = Field(
-        description="Average PTO usage rate based on elapsed scheduled workdays."
+        description="Average PTO usage rate to date based on elapsed scheduled workdays."
     )
     projected_year_end_balance: int = Field(
         description="Projected PTO balance in minutes on December 31 at the current usage rate."

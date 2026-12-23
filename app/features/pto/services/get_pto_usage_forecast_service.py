@@ -14,6 +14,7 @@ from app.features.attendance.services import (
 from app.features.profile.data import FindProfileByUserIdReaderDep
 from app.features.pto.data import (
     FindPtoBankByOwnerAndYearReadOnlyReaderDep,
+    FindPtoTransactionEntryDatesByBankReaderDep,
     FindPtoTransactionsByBankReaderDep,
 )
 from app.features.pto.responses import PtoUsageForecastResponse
@@ -27,6 +28,7 @@ class GetPtoUsageForecastService:
         find_profile_reader: FindProfileByUserIdReaderDep,
         find_pto_bank_reader: FindPtoBankByOwnerAndYearReadOnlyReaderDep,
         find_pto_transactions_reader: FindPtoTransactionsByBankReaderDep,
+        find_pto_transaction_entry_dates_reader: FindPtoTransactionEntryDatesByBankReaderDep,
         find_workday_exceptions_reader: FindWorkdayExceptionsByDatesReaderDep,
         get_working_shifts_service: GetWorkingShiftsServiceDep,
         calculate_forecast_service: CalculatePtoUsageForecastServiceDep,
@@ -36,6 +38,9 @@ class GetPtoUsageForecastService:
         self.__find_profile_reader = find_profile_reader
         self.__find_pto_bank_reader = find_pto_bank_reader
         self.__find_pto_transactions_reader = find_pto_transactions_reader
+        self.__find_pto_transaction_entry_dates_reader = (
+            find_pto_transaction_entry_dates_reader
+        )
         self.__find_workday_exceptions_reader = find_workday_exceptions_reader
         self.__get_working_shifts_service = get_working_shifts_service
         self.__calculate_forecast_service = calculate_forecast_service
@@ -72,6 +77,11 @@ class GetPtoUsageForecastService:
             transactions = await self.__find_pto_transactions_reader.handle(
                 db_session, bank.id
             )
+            entry_dates_by_transaction_id = (
+                await self.__find_pto_transaction_entry_dates_reader.handle(
+                    db_session, bank.id
+                )
+            )
             exceptions = await self.__find_workday_exceptions_reader.handle(
                 db_session, days
             )
@@ -94,6 +104,7 @@ class GetPtoUsageForecastService:
             today,
             window_start,
             scheduled_shifts_by_date,
+            entry_dates_by_transaction_id,
         )
 
 
