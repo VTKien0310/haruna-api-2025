@@ -5,11 +5,11 @@ from fastapi import Depends
 
 from app.features.attendance.entities import TimeOffType, WorkdayExceptionTime
 from app.features.pto.constants import SHIFT_MINUTES
+from app.features.pto.data import PtoTransactionEntryView
 from app.features.pto.entities import (
     PtoAffectEntryType,
     PtoBank,
     PtoTransaction,
-    PtoTransactionEntry,
     PtoTransactionType,
 )
 from app.features.pto.responses import PtoUsageForecastResponse, PtoUsageRate
@@ -23,7 +23,7 @@ class CalculatePtoUsageForecastService:
         today: date,
         window_start: date,
         scheduled_shifts_by_date: dict[date, set[WorkdayExceptionTime]],
-        entries_by_transaction_id: dict[str, PtoTransactionEntry] | None = None,
+        entries_by_transaction_id: dict[str, PtoTransactionEntryView] | None = None,
     ) -> PtoUsageForecastResponse:
         year_start = date(today.year, 1, 1)
         year_end = date(today.year, 12, 31)
@@ -119,7 +119,7 @@ class CalculatePtoUsageForecastService:
     def __booked_minutes_by_shift(
         cls,
         transactions: list[PtoTransaction],
-        entries: dict[str, PtoTransactionEntry],
+        entries: dict[str, PtoTransactionEntryView],
     ) -> dict[date, dict[WorkdayExceptionTime, float]]:
         """Booked leave minutes per shift, per date, net of refunds.
 
@@ -127,7 +127,7 @@ class CalculatePtoUsageForecastService:
         and miss-check-in deductions do not book the day off.
         """
         net_by_affect_entry: dict[str, int] = {}
-        entry_by_affect_entry: dict[str, PtoTransactionEntry] = {}
+        entry_by_affect_entry: dict[str, PtoTransactionEntryView] = {}
         for transaction in transactions:
             entry = entries.get(transaction.id)
             if entry is None or entry.entry_type not in (
@@ -155,7 +155,7 @@ class CalculatePtoUsageForecastService:
 
     @staticmethod
     def __shift_coverage_minutes(
-        entry: PtoTransactionEntry,
+        entry: PtoTransactionEntryView,
     ) -> dict[WorkdayExceptionTime, float]:
         morning = WorkdayExceptionTime.MORNING
         afternoon = WorkdayExceptionTime.AFTERNOON

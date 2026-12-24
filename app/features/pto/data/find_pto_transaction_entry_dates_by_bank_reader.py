@@ -1,3 +1,5 @@
+from dataclasses import dataclass
+from datetime import date, time
 from typing import Annotated
 from uuid import UUID
 
@@ -16,7 +18,7 @@ from app.database import (
     TimeOffEntryRecord,
     WorkTimeEntryRecord,
 )
-from app.features.pto.entities import PtoAffectEntryType, PtoTransactionEntry
+from app.features.pto.entities import PtoAffectEntryType
 
 _ENTRY_RECORDS = (
     (PtoAffectEntryType.CHECK_IN, CheckInEntryRecord),
@@ -28,12 +30,25 @@ _ENTRY_RECORDS = (
 )
 
 
+@dataclass(frozen=True)
+class PtoTransactionEntryView:
+    """The attendance entry a PTO transaction belongs to."""
+
+    affect_entry_id: str
+    entry_type: PtoAffectEntryType
+    date: date
+    # time_off_entries.type or work_time_entries.time (shift), when applicable.
+    period: int | None = None
+    start: time | None = None
+    end: time | None = None
+
+
 class FindPtoTransactionEntryDatesByBankReader:
     """Maps each transaction of a bank to the attendance entry it belongs to."""
 
     async def handle(
         self, db_session: AsyncSession, bank_id: str
-    ) -> dict[str, PtoTransactionEntry]:
+    ) -> dict[str, PtoTransactionEntryView]:
         statement = select(
             PtoTransactionRecord.id,
             PtoAffectEntryRecord.id,
@@ -63,7 +78,7 @@ class FindPtoTransactionEntryDatesByBankReader:
         statement = statement.where(PtoTransactionRecord.pto_bank_id == UUID(bank_id))
 
         result = await db_session.exec(statement)
-        entries: dict[str, PtoTransactionEntry] = {}
+        entries: dict[str, PtoTransactionEntryView] = {}
         for (
             transaction_id,
             affect_entry_id,
@@ -89,7 +104,7 @@ class FindPtoTransactionEntryDatesByBankReader:
             )
             if entry_date is None or entry_type is None:
                 continue
-            entries[str(transaction_id)] = PtoTransactionEntry(
+            entries[str(transaction_id)] = PtoTransactionEntryView(
                 affect_entry_id=str(affect_entry_id),
                 entry_type=PtoAffectEntryType(entry_type),
                 date=entry_date,

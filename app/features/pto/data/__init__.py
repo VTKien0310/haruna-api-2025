@@ -68,3 +68,6 @@ from .find_pto_transaction_entry_dates_by_bank_reader import (
 from .find_pto_transaction_entry_dates_by_bank_reader import (
     FindPtoTransactionEntryDatesByBankReaderDep as FindPtoTransactionEntryDatesByBankReaderDep,
 )
+from .find_pto_transaction_entry_dates_by_bank_reader import (
+    PtoTransactionEntryView as PtoTransactionEntryView,
+)

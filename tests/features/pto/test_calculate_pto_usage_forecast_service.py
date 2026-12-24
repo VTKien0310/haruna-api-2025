@@ -4,13 +4,13 @@ from uuid import uuid4
 import pytest
 
 from app.features.attendance.entities import TimeOffType, WorkdayExceptionTime
+from app.features.pto.data import PtoTransactionEntryView
 from app.features.pto.entities import (
     PtoAffectEntryType,
     PtoBank,
     PtoTransaction,
     PtoTransactionCause,
     PtoTransactionType,
-    PtoTransactionEntry,
 )
 from app.features.pto.services import CalculatePtoUsageForecastService
 
@@ -226,8 +226,8 @@ SHIFTS_AROUND_TODAY = {
 
 def _time_off(
     day: date, period: TimeOffType = TimeOffType.FULL_DAY
-) -> PtoTransactionEntry:
-    return PtoTransactionEntry(
+) -> PtoTransactionEntryView:
+    return PtoTransactionEntryView(
         affect_entry_id=str(uuid4()),
         entry_type=PtoAffectEntryType.TIME_OFF,
         date=day,
@@ -237,18 +237,19 @@ def _time_off(
 
 def _dated_forecast(
     dated_transactions: list[
-        tuple[PtoTransaction, date] | tuple[PtoTransaction, PtoTransactionEntry]
+        tuple[PtoTransaction, date] | tuple[PtoTransaction, PtoTransactionEntryView]
     ],
     bank: PtoBank | None = None,
-    extra_transactions: list[tuple[PtoTransaction, PtoTransactionEntry]] | None = None,
+    extra_transactions: list[tuple[PtoTransaction, PtoTransactionEntryView]]
+    | None = None,
 ):
     """Each item is a transaction with its entry date (full-day time off) or entry."""
-    entries: dict[str, PtoTransactionEntry] = {}
+    entries: dict[str, PtoTransactionEntryView] = {}
     transactions: list[PtoTransaction] = []
     for transaction, entry_or_day in [*dated_transactions, *(extra_transactions or [])]:
         entries[transaction.id] = (
             entry_or_day
-            if isinstance(entry_or_day, PtoTransactionEntry)
+            if isinstance(entry_or_day, PtoTransactionEntryView)
             else _time_off(entry_or_day)
         )
         if transaction not in transactions:
@@ -332,7 +333,7 @@ def test_half_booked_future_day_counts_as_half_in_projection() -> None:
 def test_partial_future_leave_work_reduces_projection_by_its_minutes() -> None:
     past = _transaction(100, PtoTransactionType.DECREASE)
     future = _transaction(60, PtoTransactionType.DECREASE)
-    leave_work = PtoTransactionEntry(
+    leave_work = PtoTransactionEntryView(
         affect_entry_id=str(uuid4()),
         entry_type=PtoAffectEntryType.LEAVE_WORK,
         date=date(2026, 1, 6),

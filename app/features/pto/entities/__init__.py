@@ -4,4 +4,3 @@ from .pto_bank_entity import PtoBank as PtoBank
 from .pto_transaction_entity import PtoTransaction as PtoTransaction
 from .pto_transaction_entity import PtoTransactionCause as PtoTransactionCause
 from .pto_transaction_entity import PtoTransactionType as PtoTransactionType
-from .pto_transaction_entry_entity import PtoTransactionEntry as PtoTransactionEntry
