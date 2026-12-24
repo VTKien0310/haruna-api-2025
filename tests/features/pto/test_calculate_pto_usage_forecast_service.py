@@ -1,14 +1,16 @@
-from datetime import date, datetime
+from datetime import date, datetime, time
 from uuid import uuid4
 
 import pytest
 
-from app.features.attendance.entities import WorkdayExceptionTime
+from app.features.attendance.entities import TimeOffType, WorkdayExceptionTime
 from app.features.pto.entities import (
+    PtoAffectEntryType,
     PtoBank,
     PtoTransaction,
     PtoTransactionCause,
     PtoTransactionType,
+    PtoTransactionEntry,
 )
 from app.features.pto.services import CalculatePtoUsageForecastService
 
@@ -222,17 +224,42 @@ SHIFTS_AROUND_TODAY = {
 }
 
 
+def _time_off(
+    day: date, period: TimeOffType = TimeOffType.FULL_DAY
+) -> PtoTransactionEntry:
+    return PtoTransactionEntry(
+        affect_entry_id=str(uuid4()),
+        entry_type=PtoAffectEntryType.TIME_OFF,
+        date=day,
+        period=period,
+    )
+
+
 def _dated_forecast(
-    dated_transactions: list[tuple[PtoTransaction, date]],
+    dated_transactions: list[
+        tuple[PtoTransaction, date] | tuple[PtoTransaction, PtoTransactionEntry]
+    ],
     bank: PtoBank | None = None,
+    extra_transactions: list[tuple[PtoTransaction, PtoTransactionEntry]] | None = None,
 ):
+    """Each item is a transaction with its entry date (full-day time off) or entry."""
+    entries: dict[str, PtoTransactionEntry] = {}
+    transactions: list[PtoTransaction] = []
+    for transaction, entry_or_day in [*dated_transactions, *(extra_transactions or [])]:
+        entries[transaction.id] = (
+            entry_or_day
+            if isinstance(entry_or_day, PtoTransactionEntry)
+            else _time_off(entry_or_day)
+        )
+        if transaction not in transactions:
+            transactions.append(transaction)
     return CalculatePtoUsageForecastService().handle(
         bank or _bank(2400),
-        [transaction for transaction, _ in dated_transactions],
+        transactions,
         TODAY,
         date(2026, 1, 1),
         SHIFTS_AROUND_TODAY,
-        {transaction.id: day for transaction, day in dated_transactions},
+        entries,
     )
 
 
@@ -247,7 +274,9 @@ def test_future_booked_leave_is_excluded_from_used_to_date_and_rate() -> None:
     assert result.average_usage.per_workday == 100
     # Future booked leave is already deducted, so it still reduces the balance.
     assert result.remaining_balance == 1900
-    assert result.projected_year_end_balance == 1700
+    # Jan 6 is fully booked, so only Jan 5 is projected at the average rate.
+    assert result.remaining_workdays == 2
+    assert result.projected_year_end_balance == 1800
 
 
 def test_leave_dated_today_counts_as_used_to_date() -> None:
@@ -282,3 +311,74 @@ def test_future_restoration_is_excluded_from_used_to_date() -> None:
     assert result.used == 0
     assert result.average_usage.per_workday == 0
     assert result.remaining_balance == 2100
+
+
+def test_half_booked_future_day_counts_as_half_in_projection() -> None:
+    past = _transaction(100, PtoTransactionType.DECREASE)
+    future = _transaction(240, PtoTransactionType.DECREASE)
+
+    result = _dated_forecast(
+        [
+            (past, date(2026, 1, 2)),
+            (future, _time_off(date(2026, 1, 6), TimeOffType.MORNING)),
+        ]
+    )
+
+    assert result.remaining_balance == 2060
+    # Jan 5 (1) + unbooked afternoon of Jan 6 (0.5).
+    assert result.projected_year_end_balance == 1910
+
+
+def test_partial_future_leave_work_reduces_projection_by_its_minutes() -> None:
+    past = _transaction(100, PtoTransactionType.DECREASE)
+    future = _transaction(60, PtoTransactionType.DECREASE)
+    leave_work = PtoTransactionEntry(
+        affect_entry_id=str(uuid4()),
+        entry_type=PtoAffectEntryType.LEAVE_WORK,
+        date=date(2026, 1, 6),
+        start=time(9),
+        end=time(10),
+    )
+
+    result = _dated_forecast([(past, date(2026, 1, 2)), (future, leave_work)])
+
+    assert result.remaining_balance == 2240
+    # Jan 5 (1) + Jan 6 minus one hour (0.875).
+    assert result.projected_year_end_balance == round(2240 - 100 * 1.875)
+
+
+def test_refunded_future_leave_counts_as_normal_remaining_workday() -> None:
+    past = _transaction(100, PtoTransactionType.DECREASE)
+    future = _transaction(480, PtoTransactionType.DECREASE)
+    refund = _transaction(480, PtoTransactionType.INCREASE)
+    entry = _time_off(date(2026, 1, 6))
+
+    result = _dated_forecast(
+        [(past, date(2026, 1, 2)), (future, entry)],
+        extra_transactions=[(refund, entry)],
+    )
+
+    assert result.remaining_balance == 2300
+    assert result.projected_year_end_balance == 2100
+
+
+def test_future_day_without_booked_leave_counts_normally() -> None:
+    past = _transaction(100, PtoTransactionType.DECREASE)
+
+    result = _dated_forecast([(past, date(2026, 1, 2))])
+
+    assert result.remaining_balance == 2300
+    assert result.projected_year_end_balance == 2100
+
+
+def test_recommended_rate_spreads_balance_over_unbooked_remaining_workdays() -> None:
+    past = _transaction(1000, PtoTransactionType.DECREASE)
+    future = _transaction(800, PtoTransactionType.DECREASE)
+
+    result = _dated_forecast([(past, date(2026, 1, 2)), (future, date(2026, 1, 6))])
+
+    # 600 - 1000 * 1 < 0, so a recommendation is returned for the one unbooked day.
+    assert result.remaining_balance == 600
+    assert result.projected_year_end_balance == -400
+    assert result.recommended_usage is not None
+    assert result.recommended_usage.per_workday == 600

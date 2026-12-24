@@ -71,6 +71,7 @@ def _transaction_record(
     value: int,
     *,
     transaction_type: int = 0,
+    time_off_type: TimeOffType = TimeOffType.FULL_DAY,
     exceed_bank_value: int = 0,
 ) -> PtoTransactionRecord:
     return PtoTransactionRecord(
@@ -266,10 +267,11 @@ def _linked_time_off(
     value: int,
     *,
     transaction_type: int = 0,
+    time_off_type: TimeOffType = TimeOffType.FULL_DAY,
     bank_id: UUID = TEST_PTO_BANK_ID,
     owner_id: UUID = TEST_USER_UUID,
 ) -> tuple[list[SQLModel], PtoTransactionRecord]:
-    entry = TimeOffEntryRecord(date=day, type=TimeOffType.FULL_DAY)
+    entry = TimeOffEntryRecord(date=day, type=time_off_type)
     affect = PtoAffectEntryRecord(
         owner_id=owner_id,
         entry_id=entry.id,
@@ -415,3 +417,106 @@ async def test_get_pto_usage_forecast_resolves_dates_for_every_entry_type(
     content = response.json()["content"]
     assert content["used"] == 0
     assert content["remaining_balance"] == 9750
+
+
+async def _forecast_content(
+    db_client: TestClient, headers: dict[str, str]
+) -> dict[str, object]:
+    response = db_client.get("/api/pto/banks/current/forecast", headers=headers)
+    assert response.status_code == 200
+    return response.json()["content"]
+
+
+async def test_get_pto_usage_forecast_skips_fully_booked_future_day_in_projection(
+    db_client: TestClient,
+    db_session_manager: DbSessionManager,
+    supabase: SqliteSupabasePort,
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+    past_records, _ = _linked_time_off(date(2026, 6, 10), 300)
+    await _add_records(
+        db_session_manager,
+        make_profile_record(),
+        _bank_record(budget=10_000),
+        *past_records,
+    )
+    baseline = await _forecast_content(db_client, headers)
+
+    future_records, _ = _linked_time_off(date(2026, 6, 22), 480)
+    await _add_records(db_session_manager, *future_records)
+    content = await _forecast_content(db_client, headers)
+
+    assert content["used"] == 300
+    assert content["remaining_balance"] == 9220
+    assert content["remaining_workdays"] == baseline["remaining_workdays"]
+    rate = 300 / content["elapsed_workdays"]
+    assert content["projected_year_end_balance"] == round(
+        9220 - rate * (content["remaining_workdays"] - 1)
+    )
+
+
+async def test_get_pto_usage_forecast_counts_half_booked_future_day_as_half(
+    db_client: TestClient,
+    db_session_manager: DbSessionManager,
+    supabase: SqliteSupabasePort,
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+    past_records, _ = _linked_time_off(date(2026, 6, 10), 300)
+    future_records, _ = _linked_time_off(
+        date(2026, 6, 22), 240, time_off_type=TimeOffType.MORNING
+    )
+    await _add_records(
+        db_session_manager,
+        make_profile_record(),
+        _bank_record(budget=10_000),
+        *past_records,
+        *future_records,
+    )
+
+    content = await _forecast_content(db_client, headers)
+
+    assert content["used"] == 300
+    assert content["remaining_balance"] == 9460
+    rate = 300 / content["elapsed_workdays"]
+    assert content["projected_year_end_balance"] == round(
+        9460 - rate * (content["remaining_workdays"] - 0.5)
+    )
+
+
+async def test_get_pto_usage_forecast_counts_refunded_future_day_normally(
+    db_client: TestClient,
+    db_session_manager: DbSessionManager,
+    supabase: SqliteSupabasePort,
+) -> None:
+    _set_today(db_client)
+    headers = _authenticated_headers(supabase)
+    past_records, _ = _linked_time_off(date(2026, 6, 10), 300)
+    future_records, future_transaction = _linked_time_off(date(2026, 6, 22), 480)
+    refund = PtoTransactionRecord(
+        pto_bank_id=TEST_PTO_BANK_ID,
+        entry_id=future_transaction.entry_id,
+        cause="time_off_entries_update",
+        type=1,
+        value=480,
+        exceed_bank_value=0,
+        created_at=datetime(2026, 6, 2, tzinfo=timezone.utc),
+    )
+    await _add_records(
+        db_session_manager,
+        make_profile_record(),
+        _bank_record(budget=10_000),
+        *past_records,
+        *future_records,
+        refund,
+    )
+
+    content = await _forecast_content(db_client, headers)
+
+    assert content["used"] == 300
+    assert content["remaining_balance"] == 9700
+    rate = 300 / content["elapsed_workdays"]
+    assert content["projected_year_end_balance"] == round(
+        9700 - rate * content["remaining_workdays"]
+    )
