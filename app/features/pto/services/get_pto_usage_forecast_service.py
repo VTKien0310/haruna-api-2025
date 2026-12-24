@@ -77,7 +77,7 @@ class GetPtoUsageForecastService:
             transactions = await self.__find_pto_transactions_reader.handle(
                 db_session, bank.id
             )
-            entry_dates_by_transaction_id = (
+            entries_by_transaction_id = (
                 await self.__find_pto_transaction_entry_dates_reader.handle(
                     db_session, bank.id
                 )
@@ -104,7 +104,7 @@ class GetPtoUsageForecastService:
             today,
             window_start,
             scheduled_shifts_by_date,
-            entry_dates_by_transaction_id,
+            entries_by_transaction_id,
         )
 
 
