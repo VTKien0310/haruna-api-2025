@@ -24,7 +24,7 @@ def test_create_thumbnail_rejects_a_missing_token(client: TestClient) -> None:
 
     assert response.status_code == 401
     body = response.json()
-    assert body["ok"] is False
+    assert body["ok"] == 0
     assert body["content"]["error"]["code"] == "unauthorized"
 
 
@@ -41,7 +41,7 @@ async def test_create_thumbnail_reports_missing_media(
 
     assert response.status_code == 404
     body = response.json()
-    assert body["ok"] is False
+    assert body["ok"] == 0
     assert body["content"]["error"]["code"] == "media_not_found"
 
 
@@ -64,7 +64,7 @@ async def test_create_thumbnail_returns_a_signed_url_for_owned_media(
 
     assert response.status_code == 200
     body = response.json()
-    assert body["ok"] is True
+    assert body["ok"] == 1
     assert body["content"]["thumbnail_signed_url"] == (
         f"https://storage.invalid/resized/{TEST_MEDIA_ID}/16x8.jpeg?expires=1800"
     )
