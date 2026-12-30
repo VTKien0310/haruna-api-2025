@@ -65,6 +65,30 @@ def test_openapi_documents_integer_envelope_flags(
         assert forecast_properties[flag]["type"] == "integer"
         assert forecast_properties[flag]["enum"] == [0, 1]
 
+    savings_response = schema["paths"]["/api/pto/banks/current/savings-forecast"][
+        "post"
+    ]["responses"]["200"]
+    savings_schema = savings_response["content"]["application/json"]["schema"]
+    savings_schema = savings_schema["properties"]["content"]
+    if "$ref" in savings_schema:
+        schema_name = savings_schema["$ref"].rsplit("/", 1)[-1]
+        savings_schema = schema["components"]["schemas"][schema_name]
+    savings_properties = savings_schema["properties"]
+    for flag in ("on_track", "target_reachable", "budget_exhausted"):
+        assert savings_properties[flag]["type"] == "integer"
+        assert savings_properties[flag]["enum"] == [0, 1]
+    assert savings_properties["target_balance"]["type"] == "integer"
+
+    savings_request = schema["paths"]["/api/pto/banks/current/savings-forecast"][
+        "post"
+    ]["requestBody"]["content"]["application/json"]["schema"]
+    if "$ref" in savings_request:
+        schema_name = savings_request["$ref"].rsplit("/", 1)[-1]
+        savings_request = schema["components"]["schemas"][schema_name]
+    request_target = savings_request["properties"]["target_balance"]
+    assert request_target["type"] == "integer"
+    assert request_target["minimum"] == 0
+
     assert not _contains_boolean_type(schema)
 
 
