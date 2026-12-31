@@ -12,7 +12,10 @@ from app.features.pto.entities import (
     PtoTransactionCause,
     PtoTransactionType,
 )
-from app.features.pto.services import CalculatePtoUsageForecastService
+from app.features.pto.services import (
+    CalculatePtoUsageForecastService,
+    CalculatePtoUsageProjectionService,
+)
 
 MORNING = WorkdayExceptionTime.MORNING
 AFTERNOON = WorkdayExceptionTime.AFTERNOON
@@ -57,7 +60,9 @@ def _forecast(
     window_start: date = date(2026, 1, 1),
     scheduled_shifts_by_date: dict[date, set[WorkdayExceptionTime]] | None = None,
 ):
-    return CalculatePtoUsageForecastService().handle(
+    return CalculatePtoUsageForecastService(
+        CalculatePtoUsageProjectionService()
+    ).handle(
         bank or _bank(),
         transactions or [],
         today,
@@ -254,7 +259,9 @@ def _dated_forecast(
         )
         if transaction not in transactions:
             transactions.append(transaction)
-    return CalculatePtoUsageForecastService().handle(
+    return CalculatePtoUsageForecastService(
+        CalculatePtoUsageProjectionService()
+    ).handle(
         bank or _bank(2400),
         transactions,
         TODAY,
